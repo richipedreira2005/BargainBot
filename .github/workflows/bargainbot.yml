@@ -1,0 +1,57 @@
+name: BargainBot
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '3-58/5 * * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bargainbot-vinted
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'workflow_dispatch' || vars.BARGAINBOT_SCHEDULE == 'enabled')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Restore Chromium
+        id: chromium
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.PLAYWRIGHT_BROWSERS_PATH }}
+          key: chromium-${{ runner.os }}-playwright-1.65.2
+      - name: Install Playwright
+        run: python -m pip install playwright==1.65.2
+      - name: Install Chromium
+        if: steps.chromium.outputs.cache-hit != 'true'
+        run: python -m playwright install chromium
+      - name: Restore seen listings
+        uses: actions/cache/restore@v4
+        with:
+          path: .bargainbot/state.sqlite3
+          key: bargainbot-state-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: bargainbot-state-v1-
+      - name: Check Vinted
+        env:
+          BARGAINBOT_TELEGRAM_TOKEN: ${{ secrets.BARGAINBOT_TELEGRAM_TOKEN }}
+          BARGAINBOT_TELEGRAM_CHAT_ID: ${{ secrets.BARGAINBOT_TELEGRAM_CHAT_ID }}
+          BARGAINBOT_VINTED_URL: ${{ vars.BARGAINBOT_VINTED_URL }}
+        run: |
+          mkdir -p .bargainbot
+          python -u bargainbot.py --vinted-headless --telegram --once --db .bargainbot/state.sqlite3
+      - name: Save seen listings
+        if: ${{ !cancelled() && hashFiles('.bargainbot/state.sqlite3') != '' }}
+        uses: actions/cache/save@v4
+        with:
+          path: .bargainbot/state.sqlite3
+          key: bargainbot-state-v1-${{ github.run_id }}-${{ github.run_attempt }}
