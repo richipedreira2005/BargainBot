@@ -49,6 +49,15 @@ jobs:
         run: |
           mkdir -p .bargainbot
           python -u bargainbot.py --vinted-headless --telegram --once --db .bargainbot/state.sqlite3
+      - name: Check Vinted (EL GANSO)
+        if: ${{ !cancelled() && vars.BARGAINBOT_VINTED_URL_EL_GANSO != '' }}
+        env:
+          BARGAINBOT_TELEGRAM_TOKEN: ${{ secrets.BARGAINBOT_TELEGRAM_TOKEN }}
+          BARGAINBOT_TELEGRAM_CHAT_ID: ${{ secrets.BARGAINBOT_TELEGRAM_CHAT_ID }}
+          BARGAINBOT_VINTED_URL: ${{ vars.BARGAINBOT_VINTED_URL_EL_GANSO }}
+        run: |
+          mkdir -p .bargainbot
+          python -u bargainbot.py --vinted-headless --telegram --once --db .bargainbot/state.sqlite3
       - name: Save seen listings
         if: ${{ !cancelled() && hashFiles('.bargainbot/state.sqlite3') != '' }}
         uses: actions/cache/save@v4
