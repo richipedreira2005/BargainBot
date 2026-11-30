@@ -58,6 +58,24 @@ jobs:
         run: |
           mkdir -p .bargainbot
           python -u bargainbot.py --vinted-headless --telegram --once --db .bargainbot/state.sqlite3
+      - name: Check Vinted (Álvaro Moreno)
+        if: ${{ !cancelled() }}
+        env:
+          BARGAINBOT_TELEGRAM_TOKEN: ${{ secrets.BARGAINBOT_TELEGRAM_TOKEN }}
+          BARGAINBOT_TELEGRAM_CHAT_ID: ${{ secrets.BARGAINBOT_TELEGRAM_CHAT_ID }}
+          BARGAINBOT_VINTED_URL: 'https://www.vinted.es/catalog?currency=EUR&order=newest_first&status_ids%5B%5D=6&status_ids%5B%5D=1&search_text=pantalon&price_to=15&brand_ids%5B%5D=483311&catalog%5B%5D=34&size_ids%5B%5D=1642&size_ids%5B%5D=1662'
+        run: |
+          mkdir -p .bargainbot
+          python -u bargainbot.py --vinted-headless --telegram --once --db .bargainbot/state.sqlite3
+      - name: Check Vinted (Koopey)
+        if: ${{ !cancelled() }}
+        env:
+          BARGAINBOT_TELEGRAM_TOKEN: ${{ secrets.BARGAINBOT_TELEGRAM_TOKEN }}
+          BARGAINBOT_TELEGRAM_CHAT_ID: ${{ secrets.BARGAINBOT_TELEGRAM_CHAT_ID }}
+          BARGAINBOT_VINTED_URL: 'https://www.vinted.es/catalog?currency=EUR&order=newest_first&status_ids%5B%5D=6&status_ids%5B%5D=1&search_text=camisa+koopey&price_to=40&size_ids%5B%5D=209&catalog%5B%5D=536'
+        run: |
+          mkdir -p .bargainbot
+          python -u bargainbot.py --vinted-headless --telegram --once --db .bargainbot/state.sqlite3
       - name: Save seen listings
         if: ${{ !cancelled() && hashFiles('.bargainbot/state.sqlite3') != '' }}
         uses: actions/cache/save@v4
