@@ -56,6 +56,14 @@ def check_saved_page(url, path, database, notify):
     return check_items(url, parser.items, database, notify)
 
 
+def is_recent_upload(text):
+    age = " ".join(text.lower().split())
+    return bool(re.fullmatch(
+        r"(?:ahora(?: mismo)?|hace (?:\d+|un|una|unos|unas) (?:segundos?|minutos?|horas?))",
+        age,
+    ))
+
+
 def watch_browser(url, database, notify, *, headless=False, once=False):
     try:
         from playwright.sync_api import Error, TimeoutError, sync_playwright
@@ -68,7 +76,22 @@ def watch_browser(url, database, notify, *, headless=False, once=False):
                 channel=None if headless else "msedge", headless=headless
             )
             try:
-                page = browser.new_page()
+                context = browser.new_context(locale="es-ES")
+                page = context.new_page()
+                detail = context.new_page()
+
+                def check_age(link):
+                    try:
+                        response = detail.goto(link, wait_until="domcontentloaded", timeout=5000)
+                        if response and not response.ok:
+                            return False if response.status in (404, 410) else None
+                        if urlsplit(detail.url).path != urlsplit(link).path:
+                            return None
+                        age = detail.locator('[data-testid="item-attributes-upload_date"] [itemprop="upload_date"]')
+                        return is_recent_upload(age.inner_text(timeout=2500))
+                    except Error:
+                        return None
+
                 response = page.goto(url, wait_until="domcontentloaded")
                 while True:
                     if response and not response.ok:
@@ -87,7 +110,7 @@ def watch_browser(url, database, notify, *, headless=False, once=False):
                         parser = ListingLinks(url)
                         for link in results.evaluate_all("(links) => links.map(link => link.href)"):
                             parser.handle_starttag("a", [("href", link)])
-                        print(check_items(url, parser.items, database, notify), flush=True)
+                        print(check_items(url, parser.items, database, notify, check_age=check_age), flush=True)
                     if once:
                         return
                     page.wait_for_timeout(120000)
@@ -98,7 +121,7 @@ def watch_browser(url, database, notify, *, headless=False, once=False):
         raise RuntimeError(f"No se pudo completar la revisión en el navegador: {error}") from None
 
 
-def check_items(url, items, database, notify, *, empty_confirmed=False):
+def check_items(url, items, database, notify, *, empty_confirmed=False, check_age=None):
     if not items and not empty_confirmed:
         return "No pude leer enlaces de anuncios. La búsqueda puede estar vacía o mostrar los resultados de otra forma."
     with closing(sqlite3.connect(database)) as connection:
@@ -121,12 +144,26 @@ def check_items(url, items, database, notify, *, empty_confirmed=False):
                     connection.execute("INSERT INTO search_items VALUES (?, '')", (url,))
                 return f"Primera lectura: {len(items)} anuncios guardados. Vigilando novedades."
         sent = 0
+        old = 0
+        pending = 0
         for item_id, link in items.items():
             with connection:
                 inserted = connection.execute(
                     "INSERT OR IGNORE INTO search_items VALUES (?, ?)", (url, item_id)
                 )
                 if inserted.rowcount:
+                    if check_age is not None:
+                        recent = check_age(link)
+                        if recent is None:
+                            connection.execute(
+                                "DELETE FROM search_items WHERE search_url = ? AND listing_id = ?",
+                                (url, item_id),
+                            )
+                            pending += 1
+                            continue
+                        if not recent:
+                            old += 1
+                            continue
                     notify(f"Nuevo anuncio en tu búsqueda de Vinted\n{link}")
                     sent += 1
-        return f"Revisión completada. Avisos nuevos: {sent}."
+        return f"Revisión completada. Avisos nuevos: {sent}. Antiguos o no disponibles: {old}. Fecha pendiente: {pending}."
