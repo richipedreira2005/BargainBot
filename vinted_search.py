@@ -77,9 +77,12 @@ def watch_browser(url, database, notify, *, headless=False, once=False):
                     try:
                         results.first.wait_for(timeout=10000)
                     except TimeoutError:
-                        if once:
+                        if page.get_by_role("heading", name="No hay resultados", exact=True).is_visible():
+                            print(check_items(url, {}, database, notify, empty_confirmed=True), flush=True)
+                        elif once:
                             raise RuntimeError("La búsqueda no mostró enlaces de anuncios en el navegador.") from None
-                        print("No se ven anuncios en el navegador.", flush=True)
+                        else:
+                            print("No se ven anuncios en el navegador.", flush=True)
                     else:
                         parser = ListingLinks(url)
                         for link in results.evaluate_all("(links) => links.map(link => link.href)"):
@@ -95,8 +98,8 @@ def watch_browser(url, database, notify, *, headless=False, once=False):
         raise RuntimeError(f"No se pudo completar la revisión en el navegador: {error}") from None
 
 
-def check_items(url, items, database, notify):
-    if not items:
+def check_items(url, items, database, notify, *, empty_confirmed=False):
+    if not items and not empty_confirmed:
         return "No pude leer enlaces de anuncios. La búsqueda puede estar vacía o mostrar los resultados de otra forma."
     with closing(sqlite3.connect(database)) as connection:
         with connection:
@@ -114,6 +117,8 @@ def check_items(url, items, database, notify):
                 connection.executemany(
                     "INSERT INTO search_items VALUES (?, ?)", ((url, item_id) for item_id in items)
                 )
+                if empty_confirmed:
+                    connection.execute("INSERT INTO search_items VALUES (?, '')", (url,))
                 return f"Primera lectura: {len(items)} anuncios guardados. Vigilando novedades."
         sent = 0
         for item_id, link in items.items():
